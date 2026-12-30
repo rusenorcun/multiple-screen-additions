@@ -18,22 +18,33 @@ namespace ScreenAdditions.App;
 /// Windows menüsünün üst kenarına bitişen ve onun devamı gibi görünen pencere. Alt kenarı menünün arkasına girer;
 /// menü her zaman bu pencerenin üstünde çizildiği için yuvarlak köşelerinin çevresi de aynı renkle dolar.
 /// </summary>
-internal sealed class FallbackView(Dispatcher dispatcher) : IFallbackView
+internal sealed class FallbackView(SynchronizationContext ui) : IFallbackView
 {
+    private volatile bool _used;
     private FallbackWindow? _window;
 
-    public void Show(IReadOnlyList<MenuEntry> entries, PixelRect menu, Win32.POINT click, Action<int> chosen) => dispatcher.BeginInvoke(() =>
+    public void Show(IReadOnlyList<MenuEntry> entries, PixelRect menu, Win32.POINT click, Action<int> chosen)
     {
-        _window?.Close();
-        _window = new FallbackWindow(entries, menu, click, chosen);
-        _window.Show();
-    });
+        _used = true;
+        ui.Post(_ =>
+        {
+            _window?.Close();
+            _window = new FallbackWindow(entries, menu, click, chosen);
+            _window.Show();
+        }, null);
+    }
 
-    public void Close() => dispatcher.BeginInvoke(() =>
+    public void Close()
+    {
+        // Her tıklamada çağrılır; hiç gösterilmediyse WPF'nin yüklenmesine yol açmamalı.
+        if (_used) ui.Post(_ => CloseWindow(), null);
+    }
+
+    private void CloseWindow()
     {
         _window?.Close();
         _window = null;
-    });
+    }
 }
 
 internal sealed class FallbackWindow : Window

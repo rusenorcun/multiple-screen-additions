@@ -1,4 +1,4 @@
-using System.Windows;
+using System.Windows.Forms;
 using ScreenAdditions.App.Native;
 
 namespace ScreenAdditions.App;
@@ -12,18 +12,23 @@ internal static class App
         if (!first)
             return;
 
-        System.Windows.Forms.Application.EnableVisualStyles();
-        var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        Application.EnableVisualStyles();
+        // WPF yalnızca yedek görünüm gerekirse yüklenir; bu yüzden ileti döngüsü ona bağlı değildir.
+        var ui = new WindowsFormsSynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(ui);
         var settings = Settings.Load();
         TrayIcon? tray = null;
-        using var coordinator = new MenuCoordinator(settings, new FallbackView(app.Dispatcher),
-            text => app.Dispatcher.BeginInvoke(() => tray?.Notify(text)),
-            title => app.Dispatcher.Invoke(() => PermissionPrompt.Ask(title)));
+        using var coordinator = new MenuCoordinator(settings, new FallbackView(ui), text => ui.Post(_ => tray?.Notify(text), null), title =>
+        {
+            bool allowed = false;
+            ui.Send(_ => allowed = PermissionPrompt.Ask(title), null);
+            return allowed;
+        });
         using (tray = new TrayIcon(settings, () => coordinator.UsingFallback, coordinator.SetEnabled, coordinator.RetryInMenu,
-            () => ElevatedMover.Installed, SetElevatedAllowed, app.Shutdown))
+            () => ElevatedMover.Installed, SetElevatedAllowed, Application.Exit))
         {
             Log.Write($"başladı, Windows {Settings.CurrentBuild}");
-            app.Run();
+            Application.Run();
         }
     }
 

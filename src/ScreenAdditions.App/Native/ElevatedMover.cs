@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using ScreenAdditions.Core;
@@ -37,7 +38,7 @@ internal static class ElevatedMover
         try
         {
             var area = target.WorkArea;
-            dynamic run = task.Run($"{area.Left + area.Width / 2} {area.Top + area.Height / 2} {string.Join(',', windows)}");
+            object run = Call(task, "Run", $"{area.Left + area.Width / 2} {area.Top + area.Height / 2} {string.Join(',', windows)}")!;
             var watch = Stopwatch.StartNew();
             while (watch.Elapsed < MoveTimeout && IsRunning(run))
                 Thread.Sleep(20);
@@ -50,13 +51,13 @@ internal static class ElevatedMover
         return windows.All(w => Win32.MonitorFromWindow(w, Win32.MONITOR_DEFAULTTONEAREST) == targetMonitor);
     }
 
-    private static bool IsRunning(dynamic run)
+    private static bool IsRunning(object run)
     {
         const int TASK_STATE_QUEUED = 2, TASK_STATE_RUNNING = 4;
         try
         {
-            run.Refresh();
-            return (int)run.State is TASK_STATE_QUEUED or TASK_STATE_RUNNING;
+            Call(run, "Refresh");
+            return (int)Get(run, "State")! is TASK_STATE_QUEUED or TASK_STATE_RUNNING;
         }
         catch (Exception e) when (e is COMException or FileNotFoundException)
         {
@@ -64,19 +65,26 @@ internal static class ElevatedMover
         }
     }
 
-    private static dynamic? FindTask()
+    private static object? FindTask()
     {
         try
         {
-            dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!)!;
-            service.Connect();
-            return service.GetFolder("\\").GetTask(TaskName);
+            object service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!)!;
+            Call(service, "Connect");
+            return Call(Call(service, "GetFolder", "\\")!, "GetTask", TaskName);
         }
         catch (Exception e) when (e is COMException or FileNotFoundException or UnauthorizedAccessException)
         {
             return null;
         }
     }
+
+    // Görev Zamanlayıcı'ya geç bağlanılır; "dynamic" bunun için birkaç megabaytlık bir derleyici yüklerdi.
+    private static object? Call(object target, string method, params object[] arguments) => Invoke(target, method, BindingFlags.InvokeMethod, arguments);
+    private static object? Get(object target, string property) => Invoke(target, property, BindingFlags.GetProperty, []);
+
+    private static object? Invoke(object target, string member, BindingFlags kind, object[] arguments) =>
+        target.GetType().InvokeMember(member, kind | BindingFlags.DoNotWrapExceptions, null, target, arguments);
 
     private static bool RunAsAdministrator(string mode)
     {

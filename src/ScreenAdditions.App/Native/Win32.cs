@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using ScreenAdditions.Core;
@@ -81,6 +82,33 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern nint GetDC(nint hwnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(nint hwnd, nint dc);
     [DllImport("gdi32.dll")] public static extern uint GetPixel(nint dc, int x, int y);
+
+    /// <summary>Çalışan sürecin uzantısız dosya adı; süreç kapandıysa null.</summary>
+    public static unsafe string? ProcessName(int pid)
+    {
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, STILL_ACTIVE = 259;
+        nint process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == 0)
+            return null;
+        try
+        {
+            const int Capacity = 1024;
+            char* path = stackalloc char[Capacity];
+            int length = Capacity;
+            // Kapanmış süreç, tanıtıcısı başka yerde açık kaldığı sürece sorgulanabilir.
+            return GetExitCodeProcess(process, out uint exit) && exit == STILL_ACTIVE && QueryFullProcessImageNameW(process, 0, path, ref length)
+                ? Path.GetFileNameWithoutExtension(new ReadOnlySpan<char>(path, length)).ToString()
+                : null;
+        }
+        finally { CloseHandle(process); }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern nint FindWindowExW(nint parent, nint after, string className, string? title);
+    [DllImport("kernel32.dll")] private static extern nint OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(nint handle);
+    [DllImport("kernel32.dll")] private static extern bool GetExitCodeProcess(nint process, out uint code);
+    [DllImport("kernel32.dll")] private static extern unsafe bool QueryFullProcessImageNameW(nint process, uint flags, char* path, ref int length);
 
     public static string ClassName(nint hwnd)
     {

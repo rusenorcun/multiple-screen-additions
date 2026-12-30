@@ -8,6 +8,10 @@
     <AssemblyName>WindowsScreenAdditions</AssemblyName>
     <RootNamespace>ScreenAdditions.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Çoğu zaman boşta bekleyen küçük bir uygulama: arka plan çöp toplayıcısı ve derleme istatistikleri gerekmez. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>

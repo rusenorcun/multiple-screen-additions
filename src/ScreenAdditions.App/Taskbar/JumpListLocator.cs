@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using ScreenAdditions.App.Native;
 using ScreenAdditions.Core;
 
@@ -10,8 +9,21 @@ internal static class JumpListLocator
 {
     public const string HostProcess = "ShellExperienceHost";
 
+    private static volatile int _lastHost;
+
     /// <summary>Bu oturumdaki menü sürecinin kimliği; çalışmıyorsa null.</summary>
     public static int? HostProcessId()
+    {
+        // Bütün süreçleri taramak pahalıdır ve menü açıkken art arda sorulur; bilinen sürecin hâlâ o olduğuna bakmak yeter.
+        int last = _lastHost;
+        if (last != 0 && Win32.ProcessName(last) == HostProcess)
+            return last;
+        int? found = Scan();
+        _lastHost = found ?? 0;
+        return found;
+    }
+
+    private static int? Scan()
     {
         using var self = Process.GetCurrentProcess();
         int? found = null;
@@ -30,7 +42,7 @@ internal static class JumpListLocator
         if (HostProcessId() is not { } host)
             return null;
         nint hwnd = 0;
-        while ((hwnd = FindWindowExW(0, hwnd, "Windows.UI.Core.CoreWindow", null)) != 0)
+        while ((hwnd = Win32.FindWindowExW(0, hwnd, "Windows.UI.Core.CoreWindow", null)) != 0)
         {
             Win32.GetWindowThreadProcessId(hwnd, out uint owner);
             if (owner != host || !Win32.IsWindowVisible(hwnd) || Win32.IsCloaked(hwnd))
@@ -42,7 +54,4 @@ internal static class JumpListLocator
         }
         return null;
     }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint FindWindowExW(nint parent, nint after, string className, string? title);
 }

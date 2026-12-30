@@ -11,6 +11,7 @@ Get-ChildItem $dist -Filter 'ScreenAdditions.ShellHook.dll.eski-*' -ErrorAction 
 $hook = "$dist\ScreenAdditions.ShellHook.dll"
 if (Test-Path $hook) { Rename-Item $hook "ScreenAdditions.ShellHook.dll.eski-$([DateTime]::Now.Ticks)" }
 
-dotnet publish "$PSScriptRoot\src\ScreenAdditions.App" -c Release -o $dist --nologo
+# Önceden derlenmiş kod (ReadyToRun) açılışı ve ilk sağ tıklamayı hızlandırır.
+dotnet publish "$PSScriptRoot\src\ScreenAdditions.App" -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -o $dist --nologo
 if ($LASTEXITCODE) { throw "Derleme başarısız: $LASTEXITCODE" }
 Write-Host "Hazır: $dist\WindowsScreenAdditions.exe"
