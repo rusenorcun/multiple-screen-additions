@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>WindowsScreenAdditions</AssemblyName>
+    <RootNamespace>ScreenAdditions.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../ScreenAdditions.ShellHook/bin/ScreenAdditions.ShellHook.dll" Link="ScreenAdditions.ShellHook.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../ScreenAdditions.Mover/bin/ScreenAdditions.Mover.exe" Link="ScreenAdditions.Mover.exe" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../ScreenAdditions.Core/ScreenAdditions.Core.csproj" />
+    <InternalsVisibleTo Include="ScreenAdditions.App.Tests" />
+  </ItemGroup>
+</Project>
