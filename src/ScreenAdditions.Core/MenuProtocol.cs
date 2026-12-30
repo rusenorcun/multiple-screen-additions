@@ -12,6 +12,12 @@ public static class MenuProtocol
 {
     private const int MaxText = 200;
 
+    /// <summary>
+    /// Tıklama anında gönderilir; menü, aynı sıra numaralı <see cref="FormatMenu"/> iletisi gelene kadar açılmayı kısa süre
+    /// bekler. Bu yüzden ardından her durumda bir menü iletisi gönderilmelidir.
+    /// </summary>
+    public static string FormatExpect(int sequence) => $"expect\t{sequence.ToString(CultureInfo.InvariantCulture)}\n";
+
     public static string FormatMenu(int sequence, IReadOnlyList<MenuEntry> entries)
     {
         var sb = new StringBuilder("menu\t").Append(sequence.ToString(CultureInfo.InvariantCulture));

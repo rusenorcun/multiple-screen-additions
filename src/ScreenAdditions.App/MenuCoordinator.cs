@@ -41,7 +41,6 @@ internal sealed class MenuCoordinator : IDisposable
     private CancellationTokenSource _current = new();
     private volatile Offer? _offer;
     private int _sequence;
-    private long _lastSent;
 
     /// <param name="askPermission">Adı verilen yönetici penceresi için kurulum onayı ister; arka planda çağrılır.</param>
     public MenuCoordinator(Settings settings, IFallbackView fallback, Action<string> notify, Func<string, bool> askPermission)
@@ -137,18 +136,25 @@ internal sealed class MenuCoordinator : IDisposable
     private async Task OfferAsync(Win32.POINT point, CancellationToken cancel)
     {
         var watch = Stopwatch.StartNew();
-        nint target = Win32.MonitorFromPoint(point, Win32.MONITOR_DEFAULTTONEAREST);
-        var entries = TaskbarButtonReader.AppIdAt(point) is { } appId ? MenuPlanner.Build(_catalog.Windows(), appId, target) : [];
-        cancel.ThrowIfCancellationRequested();
-
         int sequence = Interlocked.Increment(ref _sequence);
-        if (entries.Count == 0)
+        // Menü boyunu tıklamadan 50-100 ms sonra belirler ve sonradan büyümez. Hazırlık uzarsa satırları beklemesi istenir.
+        await _hook.SendAsync(MenuProtocol.FormatExpect(sequence));
+
+        nint target = Win32.MonitorFromPoint(point, Win32.MONITOR_DEFAULTTONEAREST);
+        IReadOnlyList<MenuEntry> entries = [];
+        try
         {
-            // Az önce başka bir uygulama için gönderilen satırlar bu menüde görünmesin.
-            if (_lastSent != 0 && Stopwatch.GetElapsedTime(_lastSent) < TimeSpan.FromSeconds(5))
-                await _hook.SendAsync(MenuProtocol.FormatMenu(sequence, []));
-            return;
+            if (TaskbarButtonReader.AppIdAt(point) is { } appId)
+                entries = MenuPlanner.Build(_catalog.Windows(), appId, target);
         }
+        finally
+        {
+            if (entries.Count == 0)
+                await _hook.SendAsync(MenuProtocol.FormatMenu(sequence, [])); // Bekleyen menü hemen açılsın.
+        }
+        cancel.ThrowIfCancellationRequested();
+        if (entries.Count == 0)
+            return;
 
         var offer = new Offer(sequence, point, entries, target, new(TaskCreationOptions.RunContinuationsAsynchronously));
         _offer = offer;
@@ -167,12 +173,15 @@ internal sealed class MenuCoordinator : IDisposable
         }
 
         if (menu is null || JumpListLocator.Find(point) is null)
-            return; // Menü açılmadı ya da hemen kapatıldı.
+        {
+            Log.Write($"menü açılmadı ya da hemen kapandı, {watch.ElapsedMilliseconds} ms");
+            return;
+        }
         offer.InFallback = true;
         if (_hook.Connected)
             await _hook.SendAsync(MenuProtocol.FormatMenu(sequence, []));
         _fallback.Show(entries, menu.Value, point, index => _ = Task.Run(() => Choose(offer, index)));
-        Log.Write($"yedek görünümde gösterildi: {entries.Count} satır, {watch.ElapsedMilliseconds} ms");
+        Log.Write($"yedek görünümde gösterildi: {entries.Count} satır, hazırlık {prepared} ms, toplam {watch.ElapsedMilliseconds} ms");
 
         if (!UsingFallback && await inMenu == InMenu.Failed)
             Unreliable(_health.Miss);
@@ -185,7 +194,6 @@ internal sealed class MenuCoordinator : IDisposable
             return InMenu.Failed;
         if (offer.InFallback)
             return InMenu.TooLate;
-        _lastSent = Stopwatch.GetTimestamp();
         await _hook.SendAsync(MenuProtocol.FormatMenu(offer.Sequence, offer.Entries));
         var outcome = offer.Outcome.Task;
         // İleti gittiği halde yanıt gelmemesi, menü yapısının tanınmadığını gösterir.

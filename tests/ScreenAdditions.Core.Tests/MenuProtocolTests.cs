@@ -14,6 +14,9 @@ public class MenuProtocolTests
         ]));
 
     [Fact]
+    public void Haber_iletisi_tek_basina_bir_satirdir() => Assert.Equal("expect\t7\n", MenuProtocol.FormatExpect(7));
+
+    [Fact]
     public void Bos_menu_de_gonderilebilir() => Assert.Equal("menu\t3\n", MenuProtocol.FormatMenu(3, []));
 
     [Fact]

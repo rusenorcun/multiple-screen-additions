@@ -7,6 +7,8 @@
 #undef GetCurrentTime
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -35,6 +37,7 @@ constexpr CLSID ClsidHook{0x5d0f7c1a, 0x3b52, 0x4e0e, {0x9a, 0x7e, 0x61, 0x0c, 0
 constexpr wchar_t MenuListType[] = L"JumpViewUI.SystemItemListView";
 constexpr wchar_t RowsName[] = L"WindowsScreenAdditionsRows";
 constexpr ULONGLONG MenuLifetimeMs = 3000;
+constexpr ULONGLONG MaxWaitForRowsMs = 300;
 constexpr float MenuShadow = 12;  // Menü penceresinin çevresindeki gölge payı.
 
 // MenuProtocol.cs içindeki harflerle aynı olmalı.
@@ -173,6 +176,7 @@ struct Session : winrt::implements<Session, IObjectWithSite, IVisualTreeServiceC
         }
         if (view->window) {
             view->visible = view->window.Visible();
+            if (view->visible) view->becameVisible = GetTickCount64();
             view->visibility = view->window.VisibilityChanged(
                 [self = get_strong(), weak = std::weak_ptr(view)](auto&&, core::VisibilityChangedEventArgs const& args) {
                     if (auto target = weak.lock()) self->OnVisibility(target, args.Visible());
@@ -212,6 +216,7 @@ private:
             menu_ = {};
             views.swap(views_);
         }
+        arrived_.notify_all();
         if (tree) tree->UnadviseVisualTreeChange(this);
         for (auto const& view : views) {
             try {
@@ -231,7 +236,9 @@ private:
             parts.push_back(line.substr(start, end - start));
             start = end + 1;
         }
-        if (parts.size() < 2 || parts[0] != L"menu") return;
+        if (parts.size() < 2) return;
+        if (parts[0] == L"expect") { Expect(_wtoi(parts[1].c_str())); return; }
+        if (parts[0] != L"menu") return;
 
         Menu menu;
         menu.sequence = _wtoi(parts[1].c_str());
@@ -243,7 +250,21 @@ private:
         std::vector<std::shared_ptr<View>> views;
         {
             std::lock_guard lock(state_);
+            if (menu.sequence < expected_) return;  // Yerine yenisi gelmiş bir tıklamanın geç kalan yanıtı.
             menu_ = std::move(menu);
+            views = views_;
+        }
+        arrived_.notify_all();
+        for (auto const& view : views) RenderLater(view);
+    }
+
+    void Expect(int sequence) {
+        std::vector<std::shared_ptr<View>> views;
+        {
+            std::lock_guard lock(state_);
+            expected_ = sequence;
+            expectedAt_ = GetTickCount64();
+            menu_.consumed = true;  // Önceki tıklamanın satırları bu menüde görünmesin.
             views = views_;
         }
         for (auto const& view : views) RenderLater(view);
@@ -251,8 +272,20 @@ private:
 
     void RenderLater(std::shared_ptr<View> const& view) {
         try {
-            view->dispatcher.RunAsync(core::CoreDispatcherPriority::High, [self = get_strong(), view] { self->Render(view); });
+            view->dispatcher.RunAsync(core::CoreDispatcherPriority::High, [self = get_strong(), view] {
+                self->AwaitRows();
+                self->Render(view);
+            });
         } catch (...) { Report(); }
+    }
+
+    // Menü boyunu açılırken belirler ve sonradan büyümez. Tıklama haber verildiyse satırlar o ana yetişsin diye
+    // menünün arayüz iş parçacığı kısa süre bekletilir.
+    void AwaitRows() {
+        std::unique_lock lock(state_);
+        auto elapsed = GetTickCount64() - expectedAt_;
+        if (elapsed < MaxWaitForRowsMs)
+            arrived_.wait_for(lock, std::chrono::milliseconds(MaxWaitForRowsMs - elapsed), [this] { return closed_ || menu_.sequence >= expected_; });
     }
 
     void OnVisibility(std::shared_ptr<View> const& view, bool visible) {
@@ -296,6 +329,11 @@ private:
     void Verify(View& view, int sequence) noexcept try {
         auto list = view.list.get();
         if (!list || !view.visible || !OurRows(list)) return;
+        {
+            // Tıklamadan önce açılmış menü birazdan kapanacak olandır; yenisi görünür olunca yeniden ölçülür.
+            std::lock_guard lock(state_);
+            if (view.becameVisible < expectedAt_) return;
+        }
         list.UpdateLayout();
         auto bounds = list.TransformToVisual(nullptr).TransformBounds(
             {0, 0, static_cast<float>(list.ActualWidth()), static_cast<float>(list.ActualHeight())});
@@ -348,6 +386,9 @@ private:
     std::mutex state_;
     bool closed_ = false;
     Menu menu_;
+    int expected_ = 0;
+    ULONGLONG expectedAt_ = 0;
+    std::condition_variable arrived_;
     std::vector<std::shared_ptr<View>> views_;
 };
 
