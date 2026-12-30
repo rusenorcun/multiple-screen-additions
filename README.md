@@ -48,4 +48,4 @@ dotnet test tests\ScreenAdditions.App.Tests
 - Menü klavyeyle ya da dokunmatikle açılırsa satır eklenmez.
 - Antivirüs, modül yüklenmesi nedeniyle uyarı verebilir.
 
-Ayarlar ve günlük: `%LOCALAPPDATA%\WindowsScreenAdditions`. Tasarım: `docs/superpowers/specs`.
+Ayarlar ve günlük: `%LOCALAPPDATA%\WindowsScreenAdditions`.
